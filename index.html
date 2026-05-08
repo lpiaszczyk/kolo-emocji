@@ -1,0 +1,567 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Emotion Wheel</title>
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg: #f7f5f2;
+    --text: #2c2825;
+    --subtext: #8a817a;
+    --font-display: 'Georgia', 'Times New Roman', serif;
+    --font-body: 'Gill Sans', 'Trebuchet MS', sans-serif;
+  }
+
+  html, body {
+    height: 100%;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-body);
+  }
+
+  body {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-height: 100vh;
+    padding: 24px;
+  }
+
+#wheel-container {
+    width: min(90vw, 80vh, 860px);
+    aspect-ratio: 1;
+  }
+
+  svg {
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+  }
+
+  /* Segment base styles */
+  .seg {
+    cursor: pointer;
+    transition: filter 200ms ease, opacity 380ms ease;
+  }
+  .seg:hover { filter: brightness(1.08); }
+  .seg path {
+    stroke: var(--bg);
+    stroke-width: 2;
+  }
+
+  .seg-outer {
+    cursor: default;
+  }
+  .seg-outer:hover { filter: brightness(1.04); }
+
+  /* Focus mode: dim non-active inner segments only */
+  svg.focused #inner-ring .seg:not(.seg-active) {
+    opacity: 0.12;
+    filter: grayscale(0.9) brightness(1.15);
+    pointer-events: none;
+  }
+  svg.focused #inner-ring .seg-active:hover {
+    filter: brightness(1.08);
+  }
+
+  /* Animation classes */
+  .ring-group {
+    transform-origin: center;
+  }
+  .seg-enter {
+    animation: seg-in 320ms cubic-bezier(0.34, 1.4, 0.64, 1) forwards;
+  }
+  .seg-exit {
+    animation: seg-exit 220ms ease-in forwards;
+  }
+
+  @keyframes seg-in {
+    from { opacity: 0; transform: scale(0.82); }
+    to   { opacity: 1; transform: scale(1); }
+  }
+  @keyframes seg-exit {
+    from { opacity: 1; transform: scale(1); }
+    to   { opacity: 0; transform: scale(0.82); }
+  }
+
+  /* Label text — font-size set via SVG attribute (user units) so it scales with viewBox zoom */
+  .seg-label {
+    font-family: var(--font-body);
+    fill: rgba(0,0,0,0.72);
+    pointer-events: none;
+    user-select: none;
+    letter-spacing: 0.02em;
+  }
+  .seg-label-inner {
+    font-weight: 600;
+    fill: rgba(255,255,255,0.92);
+  }
+  .seg-label-outer {
+    fill: rgba(0,0,0,0.6);
+  }
+
+  /* Center circle */
+  #center-circle {
+    fill: var(--bg);
+    stroke: #d4cfc9;
+    stroke-width: 1;
+  }
+
+</style>
+</head>
+<body>
+
+<div id="wheel-container">
+  <svg id="wheel" viewBox="-300 -300 600 600">
+    <g id="outer-ring"></g>
+    <g id="middle-ring"></g>
+    <g id="inner-ring"></g>
+    <circle id="center-circle" r="78" cx="0" cy="0"/>
+  </svg>
+</div>
+
+<script>
+// ─── Data ────────────────────────────────────────────────────────────────────
+const RAW_DATA = [
+  { label: 'SŁABY', children: [
+    { label: 'ZMĘCZONY',     children: [{ label: 'ROZKOJARZONY' },      { label: 'SENNY' }] },
+    { label: 'ZESTRESOWANY', children: [{ label: 'TRACĄCY KONTROLĘ' },  { label: 'PRZYTŁOCZONY' }] },
+    { label: 'ZAPRACOWANY',  children: [{ label: 'POSPIESZANY' },       { label: 'POD PRESJĄ' }] },
+    { label: 'ZNUDZONY',     children: [{ label: 'APATYCZNY' },         { label: 'OBOJĘTNY' }] },
+  ]},
+  { label: 'LĘKLIWY', children: [
+    { label: 'PRZESTRASZONY', children: [{ label: 'BEZSILNY' },         { label: 'ZASTRASZONY' }] },
+    { label: 'NIESPOKOJNY',   children: [{ label: 'PRZYTŁOCZONY' },     { label: 'ZAMARTWIONY' }] },
+    { label: 'NIEPEWNY',      children: [{ label: 'NIEWYSTARCZAJĄCY' }, { label: 'PODRZĘDNY' }] },
+    { label: 'ULEGŁY',        children: [{ label: 'BEZWARTOŚCIOWY' },   { label: 'NIEISTOTNY' }] },
+    { label: 'ODRZUCONY',     children: [{ label: 'WYOBCOWANY' },       { label: 'NIEPASUJĄCY' }] },
+    { label: 'ZASTRASZONY',   children: [{ label: 'NERWOWY' },          { label: 'ZDEMASKOWANY' }] },
+  ]},
+  { label: 'ROZGNIEWANY', children: [
+    { label: 'ROZCZAROWANY',  children: [{ label: 'ZDRADZONY' },           { label: 'URAŻONY' }] },
+    { label: 'UPOKORZONY',    children: [{ label: 'ZLEKCEWAŻONY' },        { label: 'OŚMIESZONY' }] },
+    { label: 'NIENAWISTNY',   children: [{ label: 'ZGORSZONY' },           { label: 'ZBESZCZESZCZONY' }] },
+    { label: 'ZAGROŻONY',     children: [{ label: 'NIEPEWNY' },            { label: 'ZAZDROSNY' }] },
+    { label: 'AGRESYWNY',     children: [{ label: 'WROGO NASTAWIONY' },    { label: 'SPROWOKOWANY' }] },
+    { label: 'SFRUSTROWANY',  children: [{ label: 'OBURZONY' },            { label: 'POIRYTOWANY' }] },
+    { label: 'ZDYSTANSOWANY', children: [{ label: 'ZAMKNIĘTY W SOBIE' },   { label: 'PODEJRZLIWY' }] },
+    { label: 'KRYTYCZNY',     children: [{ label: 'SCEPTYCZNY' },          { label: 'SARKASTYCZNY' }] },
+  ]},
+  { label: 'ZNIESMACZONY', children: [
+    { label: 'NIEPRZYCHYLNY',     children: [{ label: 'NIECHĘTNY' },     { label: 'KRYTYKANCKI' }] },
+    { label: 'ROZCZAROWANY',      children: [{ label: 'ZBUNTOWANY' },    { label: 'ANTYPATYCZNY' }] },
+    { label: 'CZUJĄCY SIĘ PODLE', children: [{ label: 'PODBURZONY' },    { label: 'OBRZYDZONY' }] },
+    { label: 'STRONIĄCY',         children: [{ label: 'CZUJĄCY ODRAZĘ' },{ label: 'NIEPEWNY' }] },
+  ]},
+  { label: 'SMUTNY', children: [
+    { label: 'ZRANIONY',     children: [{ label: 'ROZCZAROWANY' },      { label: 'ZLEKCEWAŻONY' }] },
+    { label: 'PRZYGNĘBIONY', children: [{ label: 'WYCZERPANY' },        { label: 'GORSZY OD INNYCH' }] },
+    { label: 'WINNY',        children: [{ label: 'ZAWSTYDZONY' },       { label: 'SKRUSZONY' }] },
+    { label: 'ZROZPACZONY',  children: [{ label: 'W BÓLU, W ŻAŁOBIE' },{ label: 'BEZSILNY' }] },
+    { label: 'ZRANIONY',     children: [{ label: 'PRZEŚLADOWANY' },     { label: 'SŁABOWITY' }] },
+    { label: 'SAMOTNY',      children: [{ label: 'ODIZOLOWANY' },       { label: 'PORZUCONY' }] },
+  ]},
+  { label: 'SZCZĘŚLIWY', children: [
+    { label: 'OPTYMISTYCZNY',    children: [{ label: 'PEŁEN NADZIEI' }, { label: 'ZAINSPIROWANY' }] },
+    { label: 'CZUJĄCY BLISKOŚĆ', children: [{ label: 'CZUŁY' },         { label: 'FIGLARNY' }] },
+    { label: 'SPOKOJNY',         children: [{ label: 'KOCHAJĄCY' },     { label: 'WDZIĘCZNY' }] },
+    { label: 'PEŁEN SIŁY',       children: [{ label: 'ODWAŻNY' },       { label: 'KREATYWNY' }] },
+    { label: 'AKCEPTOWANY',      children: [{ label: 'SZANOWANY' },     { label: 'DOCENIONY' }] },
+    { label: 'DUMNY',            children: [{ label: 'WAŻNY' },         { label: 'PEWNY SIEBIE' }] },
+    { label: 'ZAINTERESOWANY',   children: [{ label: 'ZACIEKAWIONY' },  { label: 'DOCIEKLIWY' }] },
+    { label: 'ZADOWOLONY',       children: [{ label: 'WOLNY' },         { label: 'WESOŁY' }] },
+    { label: 'ŻARTOBLIWY',       children: [{ label: 'ZUCHWAŁY' },      { label: 'POBUDZONY' }] },
+  ]},
+  { label: 'ZASKOCZONY', children: [
+    { label: 'PODEKSCYTOWANY', children: [{ label: 'OCHOCZY' },       { label: 'ENERGICZNY' }] },
+    { label: 'ZDUMIONY',       children: [{ label: 'ZATRWOŻONY' },    { label: 'ZADZIWIONY' }] },
+    { label: 'ZMIESZANY',      children: [{ label: 'ZAKŁOPOTANY' },   { label: 'ROZCZAROWANY' }] },
+    { label: 'PRZESTRASZONY',  children: [{ label: 'WSTRZĄŚNIĘTY' },  { label: 'SKONSTERNOWANY' }] },
+  ]},
+];
+
+function addIds(nodes, prefix = 'n') {
+  return nodes.map((node, i) => ({
+    ...node,
+    id: `${prefix}${i}`,
+    children: (node.children || []).map((child, j) => ({
+      ...child,
+      id: `${prefix}${i}-${j}`,
+      children: (child.children || []).map((leaf, k) => ({
+        ...leaf,
+        id: `${prefix}${i}-${j}-${k}`,
+      })),
+    })),
+  }));
+}
+
+const DATA = addIds(RAW_DATA);
+
+
+// ─── Color Palettes ──────────────────────────────────────────────────────────
+// [hue, innerSat, innerL, midSat, midL, outerSat, outerL]
+const PALETTES = [
+  [200, 28, 62,  22, 75,  18, 86],  // SŁABY        — gray-blue
+  [162, 48, 44,  40, 61,  32, 76],  // LĘKLIWY      — teal
+  [  5, 68, 52,  56, 67,  44, 81],  // ROZGNIEWANY  — coral-red
+  [275, 44, 52,  37, 66,  29, 80],  // ZNIESMACZONY — purple
+  [224, 50, 49,  42, 64,  34, 78],  // SMUTNY       — blue
+  [ 45, 76, 56,  64, 71,  50, 84],  // SZCZĘŚLIWY   — gold-yellow
+  [ 28, 72, 54,  60, 68,  46, 82],  // ZASKOCZONY   — orange
+];
+
+function hsl(h, s, l) { return `hsl(${h},${s}%,${l}%)`; }
+
+// ─── Geometry ────────────────────────────────────────────────────────────────
+const R_INNER_IN  = 80;
+const R_INNER_OUT = 158;
+const R_MID_IN    = 162;
+const R_MID_OUT   = 228;
+const R_OUTER_IN  = 232;
+const R_OUTER_OUT = 290;
+const GAP_DEG     = 0.8;
+
+function polarToXY(angleDeg, r) {
+  const a = (angleDeg - 90) * Math.PI / 180;
+  return [r * Math.cos(a), r * Math.sin(a)];
+}
+
+function arcPath(startDeg, endDeg, rIn, rOut) {
+  const s = startDeg + GAP_DEG / 2;
+  const e = endDeg   - GAP_DEG / 2;
+  const [x1, y1] = polarToXY(s, rOut);
+  const [x2, y2] = polarToXY(e, rOut);
+  const [x3, y3] = polarToXY(e, rIn);
+  const [x4, y4] = polarToXY(s, rIn);
+  const large = (e - s) > 180 ? 1 : 0;
+  return [
+    `M ${x1} ${y1}`,
+    `A ${rOut} ${rOut} 0 ${large} 1 ${x2} ${y2}`,
+    `L ${x3} ${y3}`,
+    `A ${rIn} ${rIn} 0 ${large} 0 ${x4} ${y4}`,
+    'Z'
+  ].join(' ');
+}
+
+// Place text along a curved arc path
+let _textPathId = 0;
+function makeArcLabel(svg, startDeg, endDeg, rMid, label, extraClass, fontSize) {
+  const mid = (startDeg + endDeg) / 2;
+  // Flip label if it's in the bottom half so it reads right-side-up
+  const flip = mid > 90 && mid < 270;
+  const arcR = flip ? -rMid : rMid;
+  // Compute arc for textPath
+  const s = flip ? endDeg : startDeg;
+  const e = flip ? startDeg : endDeg;
+  const [sx, sy] = polarToXY(s, Math.abs(arcR));
+  const [ex, ey] = polarToXY(e, Math.abs(arcR));
+  const span = endDeg - startDeg;
+  const large = span > 180 ? 1 : 0;
+  const sweep = flip ? 0 : 1;
+  const d = `M ${sx} ${sy} A ${Math.abs(arcR)} ${Math.abs(arcR)} 0 ${large} ${sweep} ${ex} ${ey}`;
+
+  const id = `tp-${_textPathId++}`;
+  const defs = svg.querySelector('defs') || (() => {
+    const d = document.createElementNS(SVG_NS, 'defs');
+    svg.insertBefore(d, svg.firstChild);
+    return d;
+  })();
+  const pathEl = document.createElementNS(SVG_NS, 'path');
+  pathEl.setAttribute('id', id);
+  pathEl.setAttribute('d', d);
+  pathEl.setAttribute('fill', 'none');
+  defs.appendChild(pathEl);
+
+  const text = document.createElementNS(SVG_NS, 'text');
+  text.classList.add('seg-label');
+  if (extraClass) text.classList.add(extraClass);
+  if (fontSize) text.setAttribute('font-size', fontSize);
+  const tp = document.createElementNS(SVG_NS, 'textPath');
+  tp.setAttribute('href', `#${id}`);
+  tp.setAttribute('startOffset', '50%');
+  tp.setAttribute('text-anchor', 'middle');
+  tp.setAttribute('dominant-baseline', 'middle');
+  tp.textContent = label;
+  text.appendChild(tp);
+
+  return { text, pathEl };
+}
+
+// Radial label: text rotated to point outward from center
+function makeRadialLabel(startDeg, endDeg, rIn, rOut, label, extraClass, fontSize) {
+  const mid = (startDeg + endDeg) / 2;
+  const rMid = (rIn + rOut) / 2;
+  const [x, y] = polarToXY(mid, rMid);
+  // Left half (90°–270°): subtract extra 180° so text doesn't go upside-down
+  const rotate = mid > 180 ? mid - 270 : mid - 90;
+
+  const text = document.createElementNS(SVG_NS, 'text');
+  text.setAttribute('x', x);
+  text.setAttribute('y', y);
+  text.setAttribute('transform', `rotate(${rotate}, ${x}, ${y})`);
+  text.setAttribute('text-anchor', 'middle');
+  text.setAttribute('dominant-baseline', 'middle');
+  if (fontSize) text.setAttribute('font-size', fontSize);
+  text.classList.add('seg-label');
+  if (extraClass) text.classList.add(extraClass);
+  text.textContent = label;
+  return text;
+}
+
+// ─── State ───────────────────────────────────────────────────────────────────
+const state = {
+  expandedInner:  new Set(), // inner node id
+  expandedMiddle: new Set(), // middle node id
+  focusedInner:   null,      // currently zoomed-in inner id
+};
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+const svg = document.getElementById('wheel');
+const innerRing  = document.getElementById('inner-ring');
+const middleRing = document.getElementById('middle-ring');
+const outerRing  = document.getElementById('outer-ring');
+
+// Track rendered groups so we can animate-out before removing
+const midGroups      = new Map(); // midId  → <g>
+const outerGroups    = new Map(); // midId  → <g>  (keyed by parent mid id)
+const innerSegElements = new Map(); // innerId → <g class="seg">
+
+// ─── ViewBox Focus ───────────────────────────────────────────────────────────
+const DEFAULT_VB = [-300, -300, 600, 600];
+
+function focusedVB(innerIndex) {
+  const count  = DATA.length;
+  const midDeg = (360 / count) * innerIndex + (180 / count);
+  const r      = (R_MID_IN + R_OUTER_OUT) / 2;  // center between middle ring in and outer ring out
+  const [cx, cy] = polarToXY(midDeg, r);
+  const size = 300;
+  return [cx - size / 2, cy - size / 2, size, size];
+}
+
+let _vbRaf = null;
+function currentViewBox() {
+  return svg.getAttribute('viewBox').split(' ').map(Number);
+}
+function animateViewBox(from, to, duration) {
+  if (_vbRaf) cancelAnimationFrame(_vbRaf);
+  const start = performance.now();
+  function step(now) {
+    const t = Math.min((now - start) / duration, 1);
+    const ease = t < 0.5 ? 2*t*t : -1+(4-2*t)*t;
+    svg.setAttribute('viewBox', from.map((v, i) => v + (to[i] - v) * ease).join(' '));
+    if (t < 1) _vbRaf = requestAnimationFrame(step);
+    else _vbRaf = null;
+  }
+  _vbRaf = requestAnimationFrame(step);
+}
+
+// ─── Helpers ─────────────────────────────────────────────────────────────────
+function animateIn(el) {
+  el.classList.remove('seg-exit');
+  el.classList.add('seg-enter');
+  el.addEventListener('animationend', () => el.classList.remove('seg-enter'), { once: true });
+}
+
+function animateOut(el, onDone) {
+  el.classList.remove('seg-enter');
+  el.classList.add('seg-exit');
+  el.addEventListener('animationend', () => { el.remove(); onDone && onDone(); }, { once: true });
+}
+
+function makeSVGGroup() {
+  const g = document.createElementNS(SVG_NS, 'g');
+  return g;
+}
+
+function makeSegment(pathD, fill, clickHandler, isOuter) {
+  const g = document.createElementNS(SVG_NS, 'g');
+  g.classList.add(isOuter ? 'seg-outer' : 'seg');
+
+  const p = document.createElementNS(SVG_NS, 'path');
+  p.setAttribute('d', pathD);
+  p.setAttribute('fill', fill);
+  g.appendChild(p);
+
+  if (clickHandler) g.addEventListener('click', clickHandler);
+  return g;
+}
+
+// ─── Render Inner Ring ────────────────────────────────────────────────────────
+function renderInnerRing() {
+  innerRing.innerHTML = '';
+  innerSegElements.clear();
+  const count = DATA.length;
+  DATA.forEach((node, i) => {
+    const startDeg = (360 / count) * i;
+    const endDeg   = (360 / count) * (i + 1);
+    const [h, s, l] = [PALETTES[i][0], PALETTES[i][1], PALETTES[i][2]];
+    const fill = hsl(h, s, l);
+
+    const d = arcPath(startDeg, endDeg, R_INNER_IN, R_INNER_OUT);
+    const g = makeSegment(d, fill, () => toggleInner(node.id));
+
+    if (state.focusedInner === node.id) {
+      g.classList.add('seg-active');
+    }
+
+    // Label inside segment group (so it dims with the segment)
+    const rMid = (R_INNER_IN + R_INNER_OUT) / 2;
+    const innerFontSize = state.focusedInner ? 7 : 9;
+    const { text } = makeArcLabel(svg, startDeg, endDeg, rMid, node.label, 'seg-label-inner', innerFontSize);
+    g.appendChild(text);
+
+    innerRing.appendChild(g);
+    innerSegElements.set(node.id, g);
+  });
+}
+
+// ─── Render Middle Ring ───────────────────────────────────────────────────────
+function renderMiddleSegments(innerNode, innerIndex, startDeg, endDeg) {
+  const count = innerNode.children.length;
+  const span  = endDeg - startDeg;
+  const pal   = PALETTES[innerIndex];
+
+  innerNode.children.forEach((midNode, j) => {
+    const s = startDeg + (span / count) * j;
+    const e = startDeg + (span / count) * (j + 1);
+    const fill = hsl(pal[0], pal[3], pal[4]);
+
+    const d = arcPath(s, e, R_MID_IN, R_MID_OUT);
+    const isExpMid = state.expandedMiddle.has(midNode.id);
+
+    const g = makeSegment(d, fill, () => toggleMiddle(midNode.id, innerNode.id, innerIndex, s, e), false);
+    if (isExpMid) g.style.filter = 'brightness(0.93)';
+
+    const midFontSize = Math.min(7.5, (R_MID_OUT - R_MID_IN) * 0.9 / (midNode.label.length * 0.65));
+    const text = makeRadialLabel(s, e, R_MID_IN, R_MID_OUT, midNode.label, '', midFontSize);
+    g.appendChild(text);
+
+    const wrapper = makeSVGGroup();
+    wrapper.appendChild(g);
+    middleRing.appendChild(wrapper);
+    animateIn(wrapper);
+
+    midGroups.set(midNode.id, wrapper);
+
+    // If this middle node was already expanded, re-render its outer children
+    if (isExpMid) {
+      renderOuterSegments(midNode, innerIndex, s, e);
+    }
+  });
+}
+
+function removeMiddleSegments(innerNodeId) {
+  const innerNode = DATA.find(n => n.id === innerNodeId);
+  if (!innerNode) return;
+
+  innerNode.children.forEach(midNode => {
+    // Also remove outer children first (instant, since parent is leaving)
+    removeOuterSegments(midNode.id);
+    state.expandedMiddle.delete(midNode.id);
+
+    const g = midGroups.get(midNode.id);
+    if (g) {
+      animateOut(g);
+      midGroups.delete(midNode.id);
+    }
+  });
+}
+
+// ─── Render Outer Ring ────────────────────────────────────────────────────────
+function renderOuterSegments(midNode, innerIndex, midStartDeg, midEndDeg) {
+  const count = midNode.children.length;
+  const span  = midEndDeg - midStartDeg;
+  const pal   = PALETTES[innerIndex];
+
+  const grp = makeSVGGroup();
+  midNode.children.forEach((outerNode, k) => {
+    const s = midStartDeg + (span / count) * k;
+    const e = midStartDeg + (span / count) * (k + 1);
+    const fill = hsl(pal[0], pal[5], pal[6]);
+
+    const d = arcPath(s, e, R_OUTER_IN, R_OUTER_OUT);
+    const g = makeSegment(d, fill, null, true);
+
+    const text = makeRadialLabel(s, e, R_OUTER_IN, R_OUTER_OUT, outerNode.label, 'seg-label-outer', 6);
+    g.appendChild(text);
+    grp.appendChild(g);
+  });
+
+  outerRing.appendChild(grp);
+  animateIn(grp);
+  outerGroups.set(midNode.id, grp);
+}
+
+function removeOuterSegments(midNodeId) {
+  const g = outerGroups.get(midNodeId);
+  if (g) {
+    animateOut(g);
+    outerGroups.delete(midNodeId);
+  }
+}
+
+// ─── Toggle Handlers ──────────────────────────────────────────────────────────
+function toggleInner(innerId) {
+  const innerNode  = DATA.find(n => n.id === innerId);
+  const innerIndex = DATA.findIndex(n => n.id === innerId);
+  const count = DATA.length;
+  const startDeg = (360 / count) * innerIndex;
+  const endDeg   = (360 / count) * (innerIndex + 1);
+
+  if (state.expandedInner.has(innerId)) {
+    // Collapse + zoom out
+    state.expandedInner.delete(innerId);
+    state.focusedInner = null;
+    removeMiddleSegments(innerId);
+    renderInnerRing();
+    svg.classList.remove('focused');
+    animateViewBox(currentViewBox(), DEFAULT_VB, 400);
+  } else {
+    // Collapse any other focused segment first
+    if (state.focusedInner && state.focusedInner !== innerId) {
+      state.expandedInner.delete(state.focusedInner);
+      removeMiddleSegments(state.focusedInner);
+    }
+    // Expand + zoom in
+    state.expandedInner.add(innerId);
+    state.focusedInner = innerId;
+    renderMiddleSegments(innerNode, innerIndex, startDeg, endDeg);
+    renderInnerRing(); // creates elements at opacity:1 before focus class added
+    // Next frame: add focused class so CSS transition fires from opacity:1 → 0.12
+    requestAnimationFrame(() => {
+      svg.classList.add('focused');
+      animateViewBox(currentViewBox(), focusedVB(innerIndex), 450);
+    });
+  }
+}
+
+function toggleMiddle(midId, innerNodeId, innerIndex, midStartDeg, midEndDeg) {
+  const innerNode = DATA.find(n => n.id === innerNodeId);
+  const midNode   = innerNode.children.find(n => n.id === midId);
+
+  if (state.expandedMiddle.has(midId)) {
+    // Collapse
+    state.expandedMiddle.delete(midId);
+    removeOuterSegments(midId);
+  } else {
+    // Expand
+    state.expandedMiddle.add(midId);
+    renderOuterSegments(midNode, innerIndex, midStartDeg, midEndDeg);
+  }
+  // Refresh brightness of the middle segment
+  const g = midGroups.get(midId);
+  if (g) {
+    const isExp = state.expandedMiddle.has(midId);
+    g.querySelector('.seg').style.filter = isExp ? 'brightness(0.93)' : '';
+  }
+}
+
+// ─── Init ─────────────────────────────────────────────────────────────────────
+renderInnerRing();
+</script>
+</body>
+</html>
